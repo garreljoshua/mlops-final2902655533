@@ -30,7 +30,7 @@ def train_model(
     X_train,
     y_train,
     n_estimators: int = 300,
-    max_depth: int | None = None,
+    max_depth: int | None = 2,
     random_state: int = 42,
 ):
     model = RandomForestClassifier(
