@@ -1,10 +1,12 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
 import joblib
 import pandas as pd
 from fastapi import FastAPI
 from pydantic import BaseModel
 
-MODEL_PATH = "model.joblib"
-FEATURE_COLS = [
+MODEL_PATH = Path("model.joblib")
+FEATURE_COLUMNS = [
     "air_temp_k",
     "process_temp_k",
     "rotational_speed_rpm",
@@ -12,11 +14,20 @@ FEATURE_COLS = [
     "tool_wear_min",
 ]
 
-app = FastAPI(title="CNC Machine Failure Prediction API")
-model = joblib.load(MODEL_PATH)
+ml_models: dict = {}
 
 
-class MachineInput(BaseModel):
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    ml_models["model"] = joblib.load(MODEL_PATH)
+    yield
+    ml_models.clear()
+
+
+app = FastAPI(title="CNC Machine Failure Prediction API", lifespan=lifespan)
+
+
+class MachineFeatures(BaseModel):
     air_temp_k: float
     process_temp_k: float
     rotational_speed_rpm: float
@@ -24,17 +35,18 @@ class MachineInput(BaseModel):
     tool_wear_min: float
 
 
-@app.get("/")
+@app.get("/health")
 def health_check():
     return {"status": "ok"}
 
 
 @app.post("/predict")
-def predict(data: MachineInput):
-    df = pd.DataFrame([data.model_dump()])[FEATURE_COLS]
-    pred = int(model.predict(df)[0])
-    prob = float(model.predict_proba(df)[0][1])
+def predict_failure(features: MachineFeatures):
+    model = ml_models["model"]
+    df = pd.DataFrame([[getattr(features, col) for col in FEATURE_COLUMNS]], columns=FEATURE_COLUMNS)
+    prediction = int(model.predict(df)[0])
+    failure_probability = float(model.predict_proba(df)[0][1])
     return {
-        "machine_failure": pred,
-        "failure_probability": prob,
+        "prediction": prediction,
+        "failure_probability": failure_probability,
     }
